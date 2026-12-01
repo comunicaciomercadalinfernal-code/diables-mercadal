@@ -19,10 +19,12 @@ nav button{background:transparent;border:1px solid #fff8;color:#fff;padding:6px 
 nav button.on{background:#fff;color:var(--red-d);font-weight:600}
 main{max-width:1000px;margin:0 auto;padding:18px;overflow-x:auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
-.ev{border-left:4px solid var(--red)}
+.evcard{border-left:4px solid var(--red);cursor:pointer;transition:box-shadow .15s}
+.evcard:hover{box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.mes{margin:18px 0 8px;font-size:1rem;color:var(--red)}
 h2{margin:0 0 12px;font-size:1.05rem;color:var(--red)}
 h3{margin:14px 0 6px;font-size:.9rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.ev h3{color:var(--txt);text-transform:none;font-size:1.05rem;margin:0 0 4px}
+.evcard h3{color:var(--txt);text-transform:none;font-size:1.05rem;margin:0 0 4px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 label{display:block;font-size:.85rem;color:var(--muted)}
 input[type=text],input[type=email],input[type=password],input[type=date],input[type=time],input[type=url],input[type=tel],select{width:100%;padding:8px;margin-top:3px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--txt);font:inherit}
@@ -37,7 +39,7 @@ button.danger{color:#b3261e;border-color:#b3261e}
 .chip.on,.resp.on{background:var(--red);color:#fff;font-weight:600}
 .resp{font-size:.95rem}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.rsvp{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.rsvp{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;font-size:.9rem}
 th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{color:var(--muted);font-weight:600;font-size:.8rem}
@@ -46,6 +48,7 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 .muted{color:var(--muted);font-size:.88rem}
 .msg{color:var(--red);font-size:.9rem;margin-top:8px}
 .ok{color:#1d7a3a;font-weight:600;font-size:.9rem}
+.estat{margin-top:6px;font-size:.92rem;font-weight:600;color:var(--red)}
 .stat{text-align:center;padding:10px}
 .stat b{display:block;font-size:1.4rem;color:var(--red)}
 .av{width:36px;height:36px;border-radius:50%;object-fit:cover;vertical-align:middle;background:var(--line);display:inline-block}
@@ -94,13 +97,23 @@ a{color:var(--red)}
     </form>
   </div>
 
-  <div class="card">
+  <!-- Llista d'actes -->
+  <div id="ev-list-view">
+    <div class="row" style="margin-bottom:12px">
+      <button id="tab-prox" class="chip" onclick="setEvTab('prox')">Pròxims</button>
+      <button id="tab-ant" class="chip" onclick="setEvTab('ant')">Anteriors</button>
+    </div>
+    <div id="ev-list"></div>
+  </div>
+
+  <!-- Detall d'un acte -->
+  <div id="ev-detail" class="card hidden"></div>
+
+  <div class="card" style="margin-top:20px">
     <h2>Participants</h2>
     <label>Esdeveniment <select id="pt-sel" onchange="renderPart()"></select></label>
     <div id="pt-body" style="margin-top:14px"></div>
   </div>
-
-  <div id="ev-list"></div>
 </section>
 
 <!-- ============ COMPTE ============ -->
@@ -231,8 +244,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const ROLS = ["Diable","Tabaler/a","Staff","Grifó diable","Grifó tabaler/a","Grifó staff"];
 const CARRECS = ["Secretaria","Tresoreria","Presidència","Cap de colla","Cap de tabalers"];
 const COMISSIONS = ["Comunicació"];
+const DIES = ["diumenge","dilluns","dimarts","dimecres","dijous","divendres","dissabte"];
+const MESOS = ["gener","febrer","març","abril","maig","juny","juliol","agost","setembre","octubre","novembre","desembre"];
+const ESTAT_TXT = { vindre:"Vinc", potser:"Potser", no:"No vinc" };
 const S = { user:null, me:null, admin:false, recovering:false, events:[], rsvp:[], members:[], fotos:{},
-            sel:{}, saved:{} };
+            sel:{}, saved:{}, evTab:"prox", evView:"llista", evId:null };
 
 // ---------- utilitats ----------
 const fotoUrl = id => S.fotos[id] ? sb.storage.from("colla_fotos").getPublicUrl(S.fotos[id]).data.publicUrl : "";
@@ -241,6 +257,26 @@ const isVindre = r => r.estat === "vindre";
 const isPotser = r => r.estat === "potser";
 const chk = (name, label) => `<label class="chk"><input type="checkbox" name="${name}"> ${label}</label>`;
 const clean = o => Object.fromEntries(Object.entries(o).map(([k,v]) => [k, v === "" ? null : v]));
+const avui = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); };
+
+// "2026-12-05" -> "dissabte 05 de desembre del 2026"
+function fmtData(d){
+  if (!d) return "Sense data";
+  const [y, m, dd] = d.split("-").map(Number);
+  const w = new Date(y, m - 1, dd).getDay();
+  return `${DIES[w]} ${String(dd).padStart(2,"0")} de ${MESOS[m-1]} del ${y}`;
+}
+// "2026-12" -> "Desembre 2026"
+function mesTitol(ym){
+  const [y, m] = ym.split("-").map(Number);
+  return MESOS[m-1].charAt(0).toUpperCase() + MESOS[m-1].slice(1) + " " + y;
+}
+// "18:00:00" -> "18h" · "18:30" -> "18:30h"
+function fmtHora(h){
+  if (!h) return "";
+  const [hh, mm] = String(h).slice(0,5).split(":");
+  return mm === "00" ? `${Number(hh)}h` : `${Number(hh)}:${mm}h`;
+}
 
 // opt.inscripcio: mostra la data d'inscripció · opt.carrecs: mostra càrrecs i comissions editables
 function memberFields(opt = {}){
@@ -406,13 +442,15 @@ async function pujarFoto(file){
   await loadFotos(); renderAll();
 }
 
-// ---------- esdeveniments ----------
+// ---------- esdeveniments: administració ----------
 let editingEv = null;
 function resetEv(){ $("ev-form").reset(); editingEv = null; $("ev-title").textContent = "Nou esdeveniment"; }
 function editEv(id){
-  const e = S.events.find(x => x.id === id); editingEv = id;
+  const e = S.events.find(x => x.id === id);
+  S.evView = "llista"; S.evId = null; editingEv = id;
   fill($("ev-form"), e); $("ev-title").textContent = "Editar esdeveniment";
-  $("ev-admin").scrollIntoView({ behavior:"smooth" });
+  renderEvents();
+  setTimeout(() => $("ev-admin").scrollIntoView({ behavior:"smooth" }), 0);
 }
 async function saveEv(e){
   e.preventDefault();
@@ -428,12 +466,18 @@ async function saveEv(e){
 }
 async function delEv(id){
   if (!confirm("Eliminar aquest esdeveniment?")) return;
+  S.evView = "llista"; S.evId = null;
   await sb.from("colla_events").delete().eq("id", id);
   await loadEvents(); renderAll();
 }
 
-// Selecció pendent (encara no desada). Només es desa en prémer CONFIRMAR.
+// ---------- esdeveniments: vista del membre ----------
+function setEvTab(t){ S.evTab = t; renderEvents(); }
+function openEv(id){ S.evView = "detall"; S.evId = id; renderEvents(); window.scrollTo({ top:0, behavior:"smooth" }); }
+function backEv(){ S.evView = "llista"; S.evId = null; renderEvents(); }
+
 function mineRsvp(eid){ return S.me ? S.rsvp.find(r => r.event_id === eid && r.member_id === S.me.id) : null; }
+// Selecció pendent (encara no desada). Només es desa en prémer CONFIRMAR.
 function selFor(eid){
   if (S.sel[eid]) return S.sel[eid];
   const m = mineRsvp(eid);
@@ -449,7 +493,7 @@ function setEstat(eid, estat){
 }
 async function confirmRsvp(eid){
   const { rol, estat } = selFor(eid);
-  if (!estat) return alert("Tria una opció: Vindré, Potser o No vindré.");
+  if (!estat) return alert("Tria una opció: Vinc, Potser o No vinc.");
   if (estat !== "no" && !rol) return alert("Primer tria com a vindries: Diable, Tabaler/a, Staff, Grifó diable, Grifó tabaler/a o Grifó staff.");
   const { error } = await sb.from("colla_rsvp").upsert({ event_id:eid, member_id:S.me.id,
     nom:(S.me.nom + " " + S.me.cognoms), estat, rol: estat === "no" ? null : rol },
@@ -460,75 +504,116 @@ async function confirmRsvp(eid){
   await loadRsvp(); renderAll();
 }
 
-async function loadEvents(){
-  const { data } = await sb.from("colla_events").select("*").order("data", { ascending:true });
-  S.events = (data || []).map(e => ({ ...e, data:e.data || "", hora_inici:(e.hora_inici||"").slice(0,5) }));
-}
-async function loadRsvp(){
-  const { data } = await sb.from("colla_rsvp").select("*");
-  S.rsvp = data || [];
-}
-async function loadFotos(){
-  const { data } = await sb.from("colla_fotos").select("*");
-  S.fotos = Object.fromEntries((data || []).map(x => [x.member_id, x.path]));
+// Text de la targeta: què he contestat
+function estatTxt(eid){
+  if (!S.me) return "Inicia sessió per respondre";
+  const m = mineRsvp(eid);
+  if (!m) return "Encara no he contestat";
+  if (m.estat === "no") return "No vinc";
+  return `${ESTAT_TXT[m.estat] || ""}${m.rol ? " com a " + m.rol : ""}`;
 }
 
-const ESTAT_TXT = { vindre:"Vindré", potser:"Potser", no:"No vindré" };
+function cardHtml(e){
+  const v = S.rsvp.filter(r => r.event_id === e.id && isVindre(r)).length;
+  const lines = [];
+  if (e.hora_quedada || e.quedada) lines.push(`${fmtHora(e.hora_quedada)} ${esc(e.quedada || "")}`.trim());
+  if (e.hora_inici || e.lloc) lines.push(`${fmtHora(e.hora_inici)} ${esc(e.lloc || "")}`.trim());
+  return `
+  <div class="card evcard" onclick="openEv('${e.id}')">
+    <h3>${esc(e.nom)}</h3>
+    <div class="muted">${esc(fmtData(e.data))}</div>
+    ${lines.map(l => `<div>${l}</div>`).join("")}
+    <div class="estat">${esc(estatTxt(e.id))}</div>
+    <div class="muted" style="margin-top:4px">Vinc: ${v}</div>
+  </div>`;
+}
+
+function renderList(){
+  const hoy = avui();
+  const key = e => (e.data || "9999-12-31") + (e.hora_inici || "00:00");
+  const prox = S.events.filter(e => !e.data || e.data >= hoy).sort((a,b) => key(a).localeCompare(key(b)));
+  const ant = S.events.filter(e => e.data && e.data < hoy).sort((a,b) => key(b).localeCompare(key(a)));
+  $("tab-prox").classList.toggle("on", S.evTab === "prox");
+  $("tab-ant").classList.toggle("on", S.evTab === "ant");
+
+  let html = "";
+  if (S.evTab === "prox") {
+    if (!prox.length) html = "<p class='muted'>No hi ha actes pròxims.</p>";
+    else {
+      const grups = {};
+      prox.forEach(e => { const k = e.data ? e.data.slice(0,7) : "sense"; (grups[k] ||= []).push(e); });
+      for (const k of Object.keys(grups)) {
+        html += `<div class="mes">${k === "sense" ? "Sense data" : esc(mesTitol(k))}</div>`;
+        html += grups[k].map(cardHtml).join("");
+      }
+    }
+  } else {
+    html = ant.length ? ant.map(cardHtml).join("") : "<p class='muted'>No hi ha actes anteriors.</p>";
+  }
+  $("ev-list").innerHTML = html;
+}
+
+function renderDetail(){
+  const e = S.events.find(x => x.id === S.evId);
+  const passat = e.data && e.data < avui();
+  const rs = S.rsvp.filter(r => r.event_id === e.id);
+  const v = rs.filter(isVindre), p = rs.filter(isPotser), n = rs.filter(r => r.estat === "no");
+  const sel = selFor(e.id);
+  const pendent = !!S.sel[e.id];
+  const link = (t,u) => /^https?:\/\//i.test(u||"") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>` : esc(t) || "—";
+  const names = arr => arr.length ? arr.map(r => esc(r.nom) + (r.rol ? ` <span class="muted">(${esc(r.rol)})</span>` : "")).join(", ") : "Ningú";
+
+  $("ev-detail").innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <button class="ghost" onclick="backEv()">← Tornar</button>
+      ${S.admin ? `<div class="row"><button class="ghost" onclick="editEv('${e.id}')">Editar</button>
+        <button class="ghost danger" onclick="delEv('${e.id}')">Eliminar</button></div>` : ""}
+    </div>
+    <h2 style="margin-top:14px;font-size:1.25rem">${esc(e.nom)}</h2>
+    <div class="muted">${esc(fmtData(e.data))}</div>
+    <div style="margin:10px 0">
+      ${e.hora_quedada || e.quedada ? `<div>${fmtHora(e.hora_quedada)} · Quedada: ${link(e.quedada, e.quedada_url)}</div>` : ""}
+      ${e.hora_inici || e.lloc ? `<div>${fmtHora(e.hora_inici)} · Lloc: ${link(e.lloc, e.lloc_url)}</div>` : ""}
+    </div>
+    <div class="muted">Vinc: <strong>${v.length}</strong> · Potser: <strong>${p.length}</strong> · No vinc: <strong>${n.length}</strong></div>
+    <div class="muted" style="margin-top:6px"><strong>Vinc:</strong> ${names(v)}</div>
+    <div class="muted" style="margin-top:4px"><strong>Potser:</strong> ${names(p)}</div>
+
+    ${!S.me ? `<p class="muted" style="margin-top:14px"><a href="#" onclick="go('c');return false">Inicia sessió</a> per confirmar si vindràs.</p>`
+    : passat ? `<p class="muted" style="margin-top:14px">Aquest acte ja s'ha realitzat.</p>`
+    : `
+    <div class="rsvp">
+      <strong>Vinc, potser o no vinc?</strong>
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="resp ${sel.estat === "vindre" ? "on" : ""}" onclick="setEstat('${e.id}','vindre')">✅ Vinc</button>
+        <button type="button" class="resp ${sel.estat === "potser" ? "on" : ""}" onclick="setEstat('${e.id}','potser')">🤔 Potser</button>
+        <button type="button" class="resp ${sel.estat === "no" ? "on" : ""}" onclick="setEstat('${e.id}','no')">❌ No vinc</button>
+      </div>
+      <strong style="display:block;margin-top:14px">Vinc com a:</strong>
+      <div class="row" style="margin-top:6px">
+        ${ROLS.map(o => `<button type="button" class="chip ${sel.rol === o ? "on" : ""}" onclick="setRol('${e.id}','${esc(o)}')">${esc(o)}</button>`).join("")}
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button type="button" class="primary" onclick="confirmRsvp('${e.id}')">✔ CONFIRMAR</button>
+        ${pendent ? `<span class="msg">Canvis sense confirmar</span>`
+          : S.saved[e.id] ? `<span class="ok">${esc(S.saved[e.id])}</span>`
+          : `<span class="estat">${esc(estatTxt(e.id))}</span>`}
+      </div>
+    </div>`}`;
+}
 
 function renderEvents(){
-  const d0 = new Date(), hoy = d0.getFullYear() + "-" + String(d0.getMonth()+1).padStart(2,"0") + "-" + String(d0.getDate()).padStart(2,"0");
-  const key = e => (e.data || "9999-12-31") + (e.hora_inici || "00:00");
-  const futurs = S.events.filter(e => !e.data || e.data >= hoy).sort((a,b) => key(a).localeCompare(key(b)));
-  const passats = S.events.filter(e => e.data && e.data < hoy).sort((a,b) => key(b).localeCompare(key(a)));
-  const evs = [...futurs, ...passats];
-
-  $("ev-admin").classList.toggle("hidden", !S.admin);
+  const detall = S.evView === "detall" && S.evId && S.events.find(x => x.id === S.evId);
+  $("ev-admin").classList.toggle("hidden", !S.admin || !!detall);
+  $("ev-list-view").classList.toggle("hidden", !!detall);
+  $("ev-detail").classList.toggle("hidden", !detall);
+  // Selector de participants
+  const evs = [...S.events].sort((a,b) => (a.data || "9999").localeCompare(b.data || "9999"));
   const cur = $("pt-sel").value;
   $("pt-sel").innerHTML = evs.map(e => `<option value="${e.id}">${esc(e.nom)} (${esc(e.data) || "sense data"})</option>`).join("");
   if (evs.some(e => e.id === cur)) $("pt-sel").value = cur;
   renderPart();
-
-  const link = (t,u) => /^https?:\/\//i.test(u||"") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>` : esc(t) || "—";
-  $("ev-list").innerHTML = evs.length ? evs.map(e => {
-    const v = S.rsvp.filter(r => r.event_id === e.id && isVindre(r));
-    const p = S.rsvp.filter(r => r.event_id === e.id && isPotser(r));
-    const n = S.rsvp.filter(r => r.event_id === e.id && r.estat === "no");
-    const mine = mineRsvp(e.id);
-    const sel = selFor(e.id);
-    const pendent = !!S.sel[e.id];
-    const guardat = mine ? `${ESTAT_TXT[mine.estat] || ""}${mine.rol ? " com a " + mine.rol : ""}` : "";
-    return `
-    <div class="card ev">
-      <div class="row" style="justify-content:space-between">
-        <h3>${esc(e.nom)}</h3>
-        ${S.admin ? `<div class="row"><button class="ghost" onclick="editEv('${e.id}')">Editar</button>
-          <button class="ghost danger" onclick="delEv('${e.id}')">×</button></div>` : ""}
-      </div>
-      <div class="muted">📅 ${esc(e.data) || "—"} · Quedada: ${esc(e.hora_quedada?.slice(0,5)) || "—"} · Inici: ${esc(e.hora_inici) || "—"}</div>
-      <div style="margin:6px 0">📍 Lloc de quedada: ${link(e.quedada, e.quedada_url)}<br>🏟️ Lloc: ${link(e.lloc, e.lloc_url)}</div>
-      <div class="muted">Vindran: <strong>${v.length}</strong> · Potser: <strong>${p.length}</strong> · No vindran: <strong>${n.length}</strong></div>
-      ${S.me ? `
-      <div class="rsvp">
-        <strong>1. Com a:</strong>
-        <div class="row" style="margin-top:6px">
-          ${ROLS.map(o => `<button type="button" class="chip ${sel.rol === o ? "on" : ""}" onclick="setRol('${e.id}','${esc(o)}')">${esc(o)}</button>`).join("")}
-        </div>
-        <strong style="display:block;margin-top:12px">2. Vindràs?</strong>
-        <div class="row" style="margin-top:6px">
-          <button type="button" class="resp ${sel.estat === "vindre" ? "on" : ""}" onclick="setEstat('${e.id}','vindre')">✅ VINDRÉ</button>
-          <button type="button" class="resp ${sel.estat === "potser" ? "on" : ""}" onclick="setEstat('${e.id}','potser')">🤔 POTSER</button>
-          <button type="button" class="resp ${sel.estat === "no" ? "on" : ""}" onclick="setEstat('${e.id}','no')">❌ NO VINDRÉ</button>
-        </div>
-        <div class="row" style="margin-top:14px">
-          <button type="button" class="primary" onclick="confirmRsvp('${e.id}')">✔ CONFIRMAR</button>
-          ${pendent ? `<span class="msg">Canvis sense confirmar</span>`
-            : S.saved[e.id] ? `<span class="ok">${esc(S.saved[e.id])}</span>`
-            : guardat ? `<span class="muted">La teva resposta guardada: ${esc(guardat)}</span>`
-            : `<span class="muted">Encara no has respost.</span>`}
-        </div>
-      </div>` : `<p class="muted" style="margin-top:8px"><a href="#" onclick="go('c');return false">Inicia sessió</a> per confirmar si vindràs.</p>`}
-    </div>`;
-  }).join("") : "<p class='muted'>Encara no hi ha esdeveniments.</p>";
+  if (detall) renderDetail(); else renderList();
 }
 
 function renderPart(){
@@ -541,11 +626,24 @@ function renderPart(){
       <td style="width:46px">${avatar(r.member_id)}</td><td>${esc(r.nom)}</td><td><span class="tag r">${esc(r.rol || "—")}</span></td></tr>`).join("")}</tbody></table>`
     : "<p class='muted'>Ningú.</p>";
   $("pt-body").innerHTML = `
-    <p><strong>Vindran: ${v.length}</strong> · Potser: ${p.length} · No vindran: ${n.length}</p>
+    <p><strong>Vinc: ${v.length}</strong> · Potser: ${p.length} · No vinc: ${n.length}</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">${counts}</div>
-    <h3>Vindran</h3>${list(v)}
+    <h3>Vinc</h3>${list(v)}
     <h3>Potser</h3>${list(p)}
-    <h3>No vindran</h3>${list(n)}`;
+    <h3>No vinc</h3>${list(n)}`;
+}
+
+async function loadEvents(){
+  const { data } = await sb.from("colla_events").select("*").order("data", { ascending:true });
+  S.events = (data || []).map(e => ({ ...e, data:e.data || "", hora_inici:(e.hora_inici||"").slice(0,5), hora_quedada:(e.hora_quedada||"").slice(0,5) }));
+}
+async function loadRsvp(){
+  const { data } = await sb.from("colla_rsvp").select("*");
+  S.rsvp = data || [];
+}
+async function loadFotos(){
+  const { data } = await sb.from("colla_fotos").select("*");
+  S.fotos = Object.fromEntries((data || []).map(x => [x.member_id, x.path]));
 }
 
 // ---------- membres (admin) ----------
