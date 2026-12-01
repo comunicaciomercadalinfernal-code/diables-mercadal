@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Diables del Mercadal Infernal</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
 :root{--red:#b3261e;--red-d:#7f1a14;--bg:#faf7f5;--card:#fff;--txt:#222;--muted:#666;--line:#e3dcd8}
 @media (prefers-color-scheme: dark){:root{--bg:#1b1718;--card:#262021;--txt:#f2ecea;--muted:#aaa;--line:#3d3436}}
@@ -73,6 +74,7 @@ a{color:var(--red)}
     <button id="t-p" onclick="go('p')">Participants</button>
     <button id="t-c" onclick="go('c')">Compte</button>
     <button id="t-m" class="hidden" onclick="go('m')">Membres</button>
+    <button id="t-db" class="hidden" onclick="go('db')">Base de dades</button>
   </nav>
 </header>
 
@@ -267,6 +269,29 @@ a{color:var(--red)}
     <div id="mem-list"></div>
   </div>
 </section>
+<!-- ============ BASE DE DADES (administradora i editores) ============ -->
+<section id="s-db" class="hidden">
+  <div class="card">
+    <h2>Base de dades de membres (<span id="db-count">0</span>)</h2>
+    <div class="row" style="margin-bottom:12px">
+      <label style="flex:1;min-width:220px">Ordenar per
+        <select id="db-sort" onchange="renderDb()">
+          <option value="cognoms">Primer cognom, segon cognom i nom</option>
+          <option value="nom">Nom (alfabètic)</option>
+          <option value="naix_asc">Data de naixement (més grans primer)</option>
+          <option value="naix_desc">Data de naixement (més joves primer)</option>
+          <option value="ciutat">Ciutat</option>
+          <option value="inscripcio">Data d'inscripció (més recents primer)</option>
+        </select>
+      </label>
+      <button class="primary small" onclick="exportDb()">📊 Descarregar Excel</button>
+    </div>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Primer cognom</th><th>Segon cognom</th><th>Nom</th><th>Malnom</th><th>Data naixement</th><th>Adreça</th><th>CP</th><th>Ciutat</th><th>Telèfon</th><th>Correu / usuari</th><th>Data inscripció</th><th>Secció</th><th>Càrrecs</th><th>Comissions</th><th>CRE</th><th>RGCRE</th><th>Aut. menor</th><th>Drets imatge</th><th>Estat</th></tr></thead>
+      <tbody id="db-body"></tbody>
+    </table></div>
+  </div>
+</section>
 </main>
 
 <script>
@@ -344,7 +369,9 @@ function memberFields(opt = {}){
   <h3>Càrrecs de colla</h3>
   <div class="checks">${CARRECS.map(c => `<label class="chk"><input type="checkbox" name="carrec" value="${c}"> ${c}</label>`).join("")}</div>
   <h3>Comissions</h3>
-  <div class="checks">${COMISSIONS.map(c => `<label class="chk"><input type="checkbox" name="comissio" value="${c}"> ${c}</label>`).join("")}</div>` : ""}`;
+  <div class="checks">${COMISSIONS.map(c => `<label class="chk"><input type="checkbox" name="comissio" value="${c}"> ${c}</label>`).join("")}</div>` : ""}
+  ${opt.editor ? `<h3>Accés a la base de dades</h3>
+  <div class="checks"><label class="chk"><input type="checkbox" name="es_editor"> Editor/a: pot veure la base de dades de membres (només visualització)</label></div>` : ""}`;
 }
 function setTodas(f, on){ ["diable","tabaler","griu"].forEach(n => f.elements[n].checked = on); }
 function syncTodas(f){
@@ -367,7 +394,8 @@ function readForm(f){
     adreca:g("adreca"), cp:g("cp"), ciutat:g("ciutat"), telefon:g("telefon"), inscripcio:g("inscripcio"),
     aut_menor:ck("aut_menor"), aut_imatge:ck("aut_imatge"), cre:ck("cre"), rgcre:ck("rgcre"),
     diable:ck("diable"), tabaler:ck("tabaler"), griu:ck("griu"),
-    carrecs:many("carrec"), comissions:many("comissio") });
+    carrecs:many("carrec"), comissions:many("comissio"),
+    ...(f.elements["es_editor"] ? { es_editor: ck("es_editor") } : {}) });
 }
 
 function fill(f, m){
@@ -383,7 +411,7 @@ function fill(f, m){
 }
 
 function go(t){
-  ["e","p","c","m"].forEach(s => {
+  ["e","p","c","m","db"].forEach(s => {
     $("s-"+s).classList.toggle("hidden", s !== t);
     $("t-"+s).classList.toggle("on", s === t);
   });
@@ -417,7 +445,7 @@ async function setNewPass(e){
 
 // ---------- sessió ----------
 async function loadMe(){
-  S.me = null; S.admin = false;
+  S.me = null; S.admin = false; S.editor = false;
   if (S.user) {
     let { data } = await sb.from("colla_members").select("*").eq("id", S.user.id).maybeSingle();
     if (!data) {
@@ -429,10 +457,12 @@ async function loadMe(){
     }
     S.me = data;
     S.admin = !!(data?.is_admin && data?.aprovat);
+    S.editor = !!(data?.es_editor && data?.aprovat);
     if (S.me) fill($("my-form"), S.me);
   }
   $("t-m").classList.toggle("hidden", !S.admin);
-  await Promise.all([loadEvents(), loadRsvp(), loadFotos(), loadMinors(), S.admin ? loadMembers() : null]);
+  $("t-db").classList.toggle("hidden", !(S.admin || S.editor));
+  await Promise.all([loadEvents(), loadRsvp(), loadFotos(), loadMinors(), (S.admin || S.editor) ? loadMembers() : null]);
   if (!S.me) S.actor = null;
   else if (S.actor !== S.me.id && !S.minors.some(m => m.id === S.actor)) S.actor = S.me.id;
   renderAll();
@@ -468,6 +498,7 @@ async function saveMyData(e){
   delete data.inscripcio;
   delete data.carrecs;
   delete data.comissions;
+  delete data.es_editor;
   const { error } = await sb.from("colla_members").update(data).eq("id", S.me.id);
   if (error) return msg.textContent = "No s'han pogut desar: " + error.message;
   msg.textContent = "Dades desades ✔";
@@ -711,7 +742,7 @@ function renderEvents(){
   $("ev-list-view").classList.toggle("hidden", !!detall);
   $("ev-detail").classList.toggle("hidden", !detall);
   // Selector de participants
-  const evs = [...S.events].sort((a,b) => (a.data || "9999").localeCompare(b.data || "9999"));
+  const evs = S.events.filter(e => !e.data || e.data >= avui()).sort((a,b) => (a.data || "9999").localeCompare(b.data || "9999"));
   const cur = $("pt-sel").value;
   $("pt-sel").innerHTML = evs.map(e => `<option value="${e.id}">${esc(e.nom)} (${esc(e.data) || "sense data"})</option>`).join("");
   if (evs.some(e => e.id === cur)) $("pt-sel").value = cur;
@@ -808,6 +839,44 @@ async function saveMem(e){
   closeMemEdit(); await loadMembers(); renderAll();
 }
 
+// ---------- base de dades de membres (administradora i editores) ----------
+const ORDRE = {
+  cognoms: (a,b) => (a.primer_cognom||"").localeCompare(b.primer_cognom||"","ca") || (a.segon_cognom||"").localeCompare(b.segon_cognom||"","ca") || (a.nom||"").localeCompare(b.nom||"","ca"),
+  nom: (a,b) => (a.nom||"").localeCompare(b.nom||"","ca") || (a.primer_cognom||"").localeCompare(b.primer_cognom||"","ca"),
+  naix_asc: (a,b) => (a.data_naixement||"9999").localeCompare(b.data_naixement||"9999"),
+  naix_desc: (a,b) => (b.data_naixement||"0000").localeCompare(a.data_naixement||"0000"),
+  ciutat: (a,b) => (a.ciutat||"").localeCompare(b.ciutat||"","ca") || ORDRE.cognoms(a,b),
+  inscripcio: (a,b) => (b.inscripcio||"0000").localeCompare(a.inscripcio||"0000"),
+};
+function membresOrdenats(){ return [...S.members].sort(ORDRE[$("db-sort").value || "cognoms"]); }
+function renderDb(){
+  if (!S.admin && !S.editor) return;
+  const rows = membresOrdenats();
+  $("db-count").textContent = rows.length;
+  const estat = m => `${m.aprovat ? "Aprovat" : "Pendent"}${m.tutor_id ? " · Menor" : ""}`;
+  $("db-body").innerHTML = rows.map(m => `<tr>
+    <td>${esc(m.primer_cognom || "")}</td><td>${esc(m.segon_cognom || "")}</td><td>${esc(m.nom)}</td><td>${esc(m.malnom || "")}</td>
+    <td>${esc(m.data_naixement || "")}</td><td>${esc(m.adreca || "")}</td><td>${esc(m.cp || "")}</td><td>${esc(m.ciutat || "")}</td>
+    <td>${esc(m.telefon || "")}</td><td>${esc(m.username || "")}</td><td>${esc(m.inscripcio || "")}</td>
+    <td>${esc(secio(m))}</td><td>${esc((m.carrecs||[]).join(", "))}</td><td>${esc((m.comissions||[]).join(", "))}</td>
+    <td>${m.cre ? "Sí" : "No"}</td><td>${m.rgcre ? "Sí" : "No"}</td><td>${m.aut_menor ? "Sí" : "No"}</td><td>${m.aut_imatge ? "Sí" : "No"}</td>
+    <td>${esc(estat(m))}</td></tr>`).join("");
+}
+function exportDb(){
+  if (typeof XLSX === "undefined") return alert("No s'ha pogut carregar el mòdul d'Excel. Comproveu la connexió i torneu-ho a provar.");
+  const dades = membresOrdenats().map(m => ({
+    "Primer cognom": m.primer_cognom || "", "Segon cognom": m.segon_cognom || "", "Nom": m.nom || "",
+    "Malnom": m.malnom || "", "Data de naixement": m.data_naixement || "", "Adreça": m.adreca || "",
+    "Codi postal": m.cp || "", "Ciutat": m.ciutat || "", "Telèfon": m.telefon || "", "Correu / usuari": m.username || "",
+    "Data d'inscripció": m.inscripcio || "", "Secció": secio(m), "Càrrecs": (m.carrecs||[]).join(", "),
+    "Comissions": (m.comissions||[]).join(", "), "CRE": m.cre ? "Sí" : "No", "RGCRE": m.rgcre ? "Sí" : "No",
+    "Autorització menor": m.aut_menor ? "Sí" : "No", "Drets d'imatge": m.aut_imatge ? "Sí" : "No",
+    "Estat": m.aprovat ? "Aprovat" : "Pendent", "És menor (tutor)": m.tutor_id ? "Sí" : "No" }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dades), "Membres");
+  XLSX.writeFile(wb, "membres-DMI-" + avui() + ".xlsx");
+}
+
 // ---------- pintar ----------
 function renderAll(){
   $("logged").classList.toggle("hidden", !S.user || S.recovering);
@@ -827,13 +896,14 @@ function renderAll(){
   }
   renderEvents();
   if (S.admin) renderMembers();
+  if (S.admin || S.editor) renderDb();
 }
 
 // ---------- inici ----------
 (async () => {
   $("reg-fields").innerHTML = memberFields({ inscripcio:true, carrecs:false, reg:true });
   $("my-fields").innerHTML = memberFields({ inscripcio:false, carrecs:false });
-  $("mem-fields").innerHTML = memberFields({ inscripcio:true, carrecs:true });
+  $("mem-fields").innerHTML = memberFields({ inscripcio:true, carrecs:true, editor:true });
   $("menor-form").data_naixement.min = limitDate();
   sb.auth.onAuthStateChange(async (ev, session) => {
     if (ev === "PASSWORD_RECOVERY") {
