@@ -70,6 +70,7 @@ a{color:var(--red)}
   </div>
   <nav>
     <button id="t-e" class="on" onclick="go('e')">Esdeveniments</button>
+    <button id="t-p" onclick="go('p')">Participants</button>
     <button id="t-c" onclick="go('c')">Compte</button>
     <button id="t-m" class="hidden" onclick="go('m')">Membres</button>
   </nav>
@@ -139,8 +140,11 @@ a{color:var(--red)}
 
   <!-- Detall d'un acte -->
   <div id="ev-detail" class="card hidden"></div>
+</section>
 
-  <div class="card" style="margin-top:20px">
+<!-- ============ PARTICIPANTS ============ -->
+<section id="s-p" class="hidden">
+  <div class="card">
     <h2>Participants</h2>
     <label>Esdeveniment <select id="pt-sel" onchange="renderPart()"></select></label>
     <div id="pt-body" style="margin-top:14px"></div>
@@ -379,7 +383,7 @@ function fill(f, m){
 }
 
 function go(t){
-  ["e","c","m"].forEach(s => {
+  ["e","p","c","m"].forEach(s => {
     $("s-"+s).classList.toggle("hidden", s !== t);
     $("t-"+s).classList.toggle("on", s === t);
   });
