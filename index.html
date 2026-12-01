@@ -814,7 +814,7 @@ function renderAll(){
   $("reg-fields").innerHTML = memberFields({ inscripcio:true, carrecs:false });
   $("my-fields").innerHTML = memberFields({ inscripcio:false, carrecs:false });
   $("mem-fields").innerHTML = memberFields({ inscripcio:true, carrecs:true });
-  $("menor-form").data_naixement.max = limitDate();
+  $("menor-form").data_naixement.min = limitDate();
   sb.auth.onAuthStateChange(async (ev, session) => {
     if (ev === "PASSWORD_RECOVERY") {
       S.recovering = true;
