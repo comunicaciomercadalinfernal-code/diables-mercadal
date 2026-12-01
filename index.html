@@ -35,9 +35,10 @@ input[type=file]{margin-top:3px;font:inherit;color:var(--txt)}
 button.primary{background:var(--red);color:#fff;border:0;padding:9px 16px;border-radius:8px;cursor:pointer;font:inherit;font-weight:600;min-height:40px}
 button.ghost{background:transparent;color:var(--red);border:1px solid var(--red);padding:6px 10px;border-radius:8px;cursor:pointer;font:inherit;min-height:36px}
 button.danger{color:#b3261e;border-color:#b3261e}
-.chip,.resp{background:transparent;border:1px solid var(--red);color:var(--red);padding:8px 14px;border-radius:999px;cursor:pointer;font:inherit;min-height:40px}
+button.small{padding:5px 12px;min-height:30px;font-size:.82rem}
+.chip,.resp{background:transparent;border:1px solid var(--red);color:var(--red);padding:5px 11px;border-radius:999px;cursor:pointer;font:inherit;font-size:.82rem;min-height:30px}
 .chip.on,.resp.on{background:var(--red);color:#fff;font-weight:600}
-.resp{font-size:.95rem}
+
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .rsvp{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;font-size:.9rem}
@@ -514,6 +515,10 @@ function selFor(eid){
   const m = mineRsvp(eid);
   return { rol: m?.rol || "", estat: m ? (m.estat || (m.vindre ? "vindre" : "")) : "" };
 }
+function rolsPer(id){
+  // Els menors de 16 anys només poden anar com a grifó
+  return S.me && id === S.me.id ? ROLS : ROLS.filter(r => r.startsWith("Grifó"));
+}
 function setRol(eid, rol){
   S.sel[sk(eid)] = { ...selFor(eid), rol }; delete S.saved[sk(eid)];
   renderEvents();
@@ -527,6 +532,8 @@ async function confirmRsvp(eid){
   if (!estat) return alert("Tria una opció: Vinc, Potser o No vinc.");
   if (estat !== "no" && !rol) return alert("Primer tria com a vindries: Diable, Tabaler/a, Staff, Grifó diable, Grifó tabaler/a o Grifó staff.");
   const p = actorRow();
+  if (estat !== "no" && rol && !rolsPer(p.id).includes(rol))
+    return alert("Un menor de 16 anys només pot anar com a Grifó diable, Grifó tabaler/a o Grifó staff.");
   const { error } = await sb.from("colla_rsvp").upsert({ event_id:eid, member_id:p.id,
     nom:(p.nom + " " + p.cognoms), estat, rol: estat === "no" ? null : rol },
     { onConflict:"event_id,member_id" });
@@ -608,8 +615,6 @@ function renderDetail(){
       ${e.hora_inici || e.lloc ? `<div>${fmtHora(e.hora_inici)} · Lloc: ${link(e.lloc, e.lloc_url)}</div>` : ""}
     </div>
     <div class="muted">Vinc: <strong>${v.length}</strong> · Potser: <strong>${p.length}</strong> · No vinc: <strong>${n.length}</strong></div>
-    <div class="muted" style="margin-top:6px"><strong>Vinc:</strong> ${names(v)}</div>
-    <div class="muted" style="margin-top:4px"><strong>Potser:</strong> ${names(p)}</div>
 
     ${!S.me ? `<p class="muted" style="margin-top:14px"><a href="#" onclick="go('c');return false">Inicia sessió</a> per confirmar si vindràs.</p>`
     : passat ? `<p class="muted" style="margin-top:14px">Aquest acte ja s'ha realitzat.</p>`
@@ -623,10 +628,10 @@ function renderDetail(){
       </div>
       <strong style="display:block;margin-top:14px">Vinc com a:</strong>
       <div class="row" style="margin-top:6px">
-        ${ROLS.map(o => `<button type="button" class="chip ${sel.rol === o ? "on" : ""}" onclick="setRol('${e.id}','${esc(o)}')">${esc(o)}</button>`).join("")}
+        ${rolsPer(S.actor).map(o => `<button type="button" class="chip ${sel.rol === o ? "on" : ""}" onclick="setRol('${e.id}','${esc(o)}')">${esc(o)}</button>`).join("")}
       </div>
       <div class="row" style="margin-top:16px">
-        <button type="button" class="primary" onclick="confirmRsvp('${e.id}')">✔ CONFIRMAR</button>
+        <button type="button" class="primary small" onclick="confirmRsvp('${e.id}')">✔ CONFIRMAR</button>
         ${pendent ? `<span class="msg">Canvis sense confirmar</span>`
           : S.saved[sk(e.id)] ? `<span class="ok">${esc(S.saved[sk(e.id)])}</span>`
           : `<span class="estat">${esc(estatTxt(e.id))}</span>`}
