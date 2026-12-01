@@ -77,6 +77,35 @@ a{color:var(--red)}
 <main>
 <!-- ============ ESDEVENIMENTS ============ -->
 <section id="s-e">
+  <!-- Qui respon (persona connectada i menors) -->
+  <div id="actor-box" class="card hidden">
+    <div class="grid">
+      <div><label>Qui respon?</label><select id="actor-sel" onchange="setActor(this.value)"></select></div>
+      <div><label>Afegir una altra persona</label><select id="add-sel" onchange="setAdd(this.value)"></select></div>
+    </div>
+    <div id="menor-box" class="hidden" style="margin-top:14px">
+      <h3>Afegir una persona menor de 16 anys</h3>
+      <form id="menor-form" onsubmit="afegirMenor(event)">
+        <div class="grid">
+          <div><label>Nom *</label><input type="text" name="nom" required></div>
+          <div><label>Cognoms *</label><input type="text" name="cognoms" required></div>
+          <div><label>Malnom</label><input type="text" name="malnom"></div>
+          <div><label>Data de naixement * (menor de 16 anys)</label><input type="date" name="data_naixement" required></div>
+          <div><label>Telèfon de contacte</label><input type="tel" name="telefon" inputmode="tel"></div>
+        </div>
+        <div class="checks" style="margin-top:8px">
+          <label class="chk"><input type="checkbox" name="aut_menor"> Autorització menor</label>
+          <label class="chk"><input type="checkbox" name="aut_imatge"> Autorització drets d'imatge</label>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="primary" type="submit">Afegir menor</button>
+          <button class="ghost" type="button" onclick="cancelAdd()">Cancel·lar</button>
+        </div>
+        <p class="msg" id="menor-msg"></p>
+      </form>
+    </div>
+  </div>
+
   <div id="ev-admin" class="card hidden">
     <h2 id="ev-title">Nou esdeveniment</h2>
     <form id="ev-form" onsubmit="saveEv(event)">
@@ -248,7 +277,7 @@ const DIES = ["diumenge","dilluns","dimarts","dimecres","dijous","divendres","di
 const MESOS = ["gener","febrer","març","abril","maig","juny","juliol","agost","setembre","octubre","novembre","desembre"];
 const ESTAT_TXT = { vindre:"Vinc", potser:"Potser", no:"No vinc" };
 const S = { user:null, me:null, admin:false, recovering:false, events:[], rsvp:[], members:[], fotos:{},
-            sel:{}, saved:{}, evTab:"prox", evView:"llista", evId:null };
+            sel:{}, saved:{}, evTab:"prox", evView:"llista", evId:null, actor:null, minors:[] };
 
 // ---------- utilitats ----------
 const fotoUrl = id => S.fotos[id] ? sb.storage.from("colla_fotos").getPublicUrl(S.fotos[id]).data.publicUrl : "";
@@ -389,7 +418,9 @@ async function loadMe(){
     if (S.me) fill($("my-form"), S.me);
   }
   $("t-m").classList.toggle("hidden", !S.admin);
-  await Promise.all([loadEvents(), loadRsvp(), loadFotos(), S.admin ? loadMembers() : null]);
+  await Promise.all([loadEvents(), loadRsvp(), loadFotos(), loadMinors(), S.admin ? loadMembers() : null]);
+  if (!S.me) S.actor = null;
+  else if (S.actor !== S.me.id && !S.minors.some(m => m.id === S.actor)) S.actor = S.me.id;
   renderAll();
 }
 
@@ -476,31 +507,32 @@ function setEvTab(t){ S.evTab = t; renderEvents(); }
 function openEv(id){ S.evView = "detall"; S.evId = id; renderEvents(); window.scrollTo({ top:0, behavior:"smooth" }); }
 function backEv(){ S.evView = "llista"; S.evId = null; renderEvents(); }
 
-function mineRsvp(eid){ return S.me ? S.rsvp.find(r => r.event_id === eid && r.member_id === S.me.id) : null; }
+function mineRsvp(eid){ return S.me && S.actor ? S.rsvp.find(r => r.event_id === eid && r.member_id === S.actor) : null; }
 // Selecció pendent (encara no desada). Només es desa en prémer CONFIRMAR.
 function selFor(eid){
-  if (S.sel[eid]) return S.sel[eid];
+  if (S.sel[sk(eid)]) return S.sel[sk(eid)];
   const m = mineRsvp(eid);
   return { rol: m?.rol || "", estat: m ? (m.estat || (m.vindre ? "vindre" : "")) : "" };
 }
 function setRol(eid, rol){
-  S.sel[eid] = { ...selFor(eid), rol }; delete S.saved[eid];
+  S.sel[sk(eid)] = { ...selFor(eid), rol }; delete S.saved[sk(eid)];
   renderEvents();
 }
 function setEstat(eid, estat){
-  S.sel[eid] = { ...selFor(eid), estat }; delete S.saved[eid];
+  S.sel[sk(eid)] = { ...selFor(eid), estat }; delete S.saved[sk(eid)];
   renderEvents();
 }
 async function confirmRsvp(eid){
   const { rol, estat } = selFor(eid);
   if (!estat) return alert("Tria una opció: Vinc, Potser o No vinc.");
   if (estat !== "no" && !rol) return alert("Primer tria com a vindries: Diable, Tabaler/a, Staff, Grifó diable, Grifó tabaler/a o Grifó staff.");
-  const { error } = await sb.from("colla_rsvp").upsert({ event_id:eid, member_id:S.me.id,
-    nom:(S.me.nom + " " + S.me.cognoms), estat, rol: estat === "no" ? null : rol },
+  const p = actorRow();
+  const { error } = await sb.from("colla_rsvp").upsert({ event_id:eid, member_id:p.id,
+    nom:(p.nom + " " + p.cognoms), estat, rol: estat === "no" ? null : rol },
     { onConflict:"event_id,member_id" });
   if (error) return alert("No s'ha pogut desar la resposta: " + error.message);
-  delete S.sel[eid];
-  S.saved[eid] = "Resposta confirmada i desada a la base de dades ✔";
+  delete S.sel[sk(eid)];
+  S.saved[sk(eid)] = "Resposta confirmada i desada a la base de dades ✔";
   await loadRsvp(); renderAll();
 }
 
@@ -559,7 +591,7 @@ function renderDetail(){
   const rs = S.rsvp.filter(r => r.event_id === e.id);
   const v = rs.filter(isVindre), p = rs.filter(isPotser), n = rs.filter(r => r.estat === "no");
   const sel = selFor(e.id);
-  const pendent = !!S.sel[e.id];
+  const pendent = !!S.sel[sk(e.id)];
   const link = (t,u) => /^https?:\/\//i.test(u||"") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>` : esc(t) || "—";
   const names = arr => arr.length ? arr.map(r => esc(r.nom) + (r.rol ? ` <span class="muted">(${esc(r.rol)})</span>` : "")).join(", ") : "Ningú";
 
@@ -596,13 +628,64 @@ function renderDetail(){
       <div class="row" style="margin-top:16px">
         <button type="button" class="primary" onclick="confirmRsvp('${e.id}')">✔ CONFIRMAR</button>
         ${pendent ? `<span class="msg">Canvis sense confirmar</span>`
-          : S.saved[e.id] ? `<span class="ok">${esc(S.saved[e.id])}</span>`
+          : S.saved[sk(e.id)] ? `<span class="ok">${esc(S.saved[sk(e.id)])}</span>`
           : `<span class="estat">${esc(estatTxt(e.id))}</span>`}
       </div>
     </div>`}`;
 }
 
+// ---------- menors (tutor) ----------
+function esMenor(d){
+  if (!d) return false;
+  const lim = new Date(); lim.setFullYear(lim.getFullYear() - 16);
+  return new Date(d) > lim;
+}
+function limitDate(){
+  const d = new Date(); d.setFullYear(d.getFullYear() - 16);
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+const sk = eid => S.actor + "|" + eid;
+function actorRow(){ return S.minors.find(m => m.id === S.actor) || S.me; }
+async function loadMinors(){
+  if (!S.me) { S.minors = []; return; }
+  const { data } = await sb.from("colla_members").select("*").eq("tutor_id", S.me.id);
+  S.minors = data || [];
+}
+function setActor(id){ S.actor = id; renderEvents(); }
+function setAdd(v){ if (v === "add") $("menor-box").classList.remove("hidden"); }
+function cancelAdd(){ $("menor-box").classList.add("hidden"); $("menor-form").reset(); $("menor-msg").textContent = ""; }
+function renderActor(){
+  $("actor-box").classList.toggle("hidden", !S.me);
+  if (!S.me) return;
+  const opts = [S.me, ...S.minors];
+  $("actor-sel").innerHTML = opts.map(p => `<option value="${p.id}">${esc(p.nom)} ${esc(p.cognoms)}${p.id === S.me.id ? " (jo)" : " (menor)"}</option>`).join("");
+  $("actor-sel").value = S.actor;
+  $("add-sel").innerHTML = `<option value="">—</option><option value="add">➕ Afegir una altra persona</option>`;
+  $("add-sel").value = "";
+}
+async function afegirMenor(e){
+  e.preventDefault();
+  const f = $("menor-form"), msg = $("menor-msg");
+  const data = f.data_naixement.value;
+  if (!S.me || !S.me.aprovat) return msg.textContent = "La teva inscripció encara no està aprovada.";
+  if (!data) return msg.textContent = "Cal la data de naixement.";
+  if (!esMenor(data)) return msg.textContent = "Només es poden afegir persones menors de 16 anys. Les persones de 16 anys o més s'han d'inscriure amb el seu propi compte.";
+  const id = crypto.randomUUID();
+  const row = clean({ id, username:"menor-" + id.slice(0,8), tutor_id:S.me.id,
+    nom:f.nom.value.trim(), cognoms:f.cognoms.value.trim(), malnom:f.malnom.value.trim(),
+    data_naixement:data, telefon:f.telefon.value.trim(),
+    aut_menor:f.aut_menor.checked, aut_imatge:f.aut_imatge.checked, aprovat:false, is_admin:false });
+  const { error } = await sb.from("colla_members").insert(row);
+  if (error) return msg.textContent = "No s'ha pogut afegir: " + error.message;
+  cancelAdd();
+  await loadMinors();
+  S.actor = id;
+  alert("Menor afegit. Un administrador l'ha d'aprovar. Ja pots respondre per ella/ell.");
+  renderAll();
+}
+
 function renderEvents(){
+  renderActor();
   const detall = S.evView === "detall" && S.evId && S.events.find(x => x.id === S.evId);
   $("ev-admin").classList.toggle("hidden", !S.admin || !!detall);
   $("ev-list-view").classList.toggle("hidden", !!detall);
@@ -676,7 +759,7 @@ function renderMembers(){
     <thead><tr><th></th><th>Nom</th><th>Ciutat</th><th>Secció</th><th>Càrrecs / comissions</th><th>Cursos / autoritz.</th><th></th></tr></thead>
     <tbody>${aprov.map(m => `<tr>
       <td>${avatar(m.id)}</td>
-      <td><strong>${esc(m.nom)} ${esc(m.cognoms)}</strong>${m.malnom ? ` “${esc(m.malnom)}”` : ""}
+      <td><strong>${esc(m.nom)} ${esc(m.cognoms)}</strong>${m.malnom ? ` “${esc(m.malnom)}”` : ""}${esMenor(m.data_naixement) ? ' <span class="tag">Menor de 16</span>' : ""}
           <div class="muted">${esc(m.username)} · ${esc(m.data_naixement)} · ${esc(m.adreca)}</div>
           <div class="muted">📞 ${esc(m.telefon) || "—"}</div></td>
       <td>${esc(m.cp)} ${esc(m.ciutat)}</td>
@@ -731,6 +814,7 @@ function renderAll(){
   $("reg-fields").innerHTML = memberFields({ inscripcio:true, carrecs:false });
   $("my-fields").innerHTML = memberFields({ inscripcio:false, carrecs:false });
   $("mem-fields").innerHTML = memberFields({ inscripcio:true, carrecs:true });
+  $("menor-form").data_naixement.max = limitDate();
   sb.auth.onAuthStateChange(async (ev, session) => {
     if (ev === "PASSWORD_RECOVERY") {
       S.recovering = true;
