@@ -568,12 +568,12 @@ function estatTxt(eid){
 function cardHtml(e){
   const v = S.rsvp.filter(r => r.event_id === e.id && isVindre(r)).length;
   const lines = [];
-  if (e.hora_quedada || e.quedada) lines.push(`${fmtHora(e.hora_quedada)} ${esc(e.quedada || "")}`.trim());
-  if (e.hora_inici || e.lloc) lines.push(`${fmtHora(e.hora_inici)} ${esc(e.lloc || "")}`.trim());
+  if (e.hora_quedada || e.quedada) lines.push(`📍 ${fmtHora(e.hora_quedada)} ${esc(e.quedada || "")}`.trim());
+  if (e.hora_inici || e.lloc) lines.push(`🏁 ${fmtHora(e.hora_inici)} ${esc(e.lloc || "")}`.trim());
   return `
   <div class="card evcard" onclick="openEv('${e.id}')">
     <h3>${esc(e.nom)}</h3>
-    <div class="muted">${esc(fmtData(e.data))}</div>
+    <div class="muted">📅 ${esc(fmtData(e.data))}</div>
     ${lines.map(l => `<div>${l}</div>`).join("")}
     <div class="estat">${esc(estatTxt(e.id))}</div>
     <div class="muted" style="margin-top:4px">Vinc: ${v}</div>
@@ -622,10 +622,10 @@ function renderDetail(){
         <button class="ghost danger" onclick="delEv('${e.id}')">Eliminar</button></div>` : ""}
     </div>
     <h2 style="margin-top:14px;font-size:1.25rem">${esc(e.nom)}</h2>
-    <div class="muted">${esc(fmtData(e.data))}</div>
+    <div class="muted">📅 ${esc(fmtData(e.data))}</div>
     <div style="margin:10px 0">
-      ${e.hora_quedada || e.quedada ? `<div>${fmtHora(e.hora_quedada)} · Quedada: ${link(e.quedada, e.quedada_url)}</div>` : ""}
-      ${e.hora_inici || e.lloc ? `<div>${fmtHora(e.hora_inici)} · Lloc: ${link(e.lloc, e.lloc_url)}</div>` : ""}
+      ${e.hora_quedada || e.quedada ? `<div>📍 Quedada: ${fmtHora(e.hora_quedada)} · ${link(e.quedada, e.quedada_url)}</div>` : ""}
+      ${e.hora_inici || e.lloc ? `<div>🏁 Inici: ${fmtHora(e.hora_inici)} · ${link(e.lloc, e.lloc_url)}</div>` : ""}
     </div>
     <div class="muted">Vinc: <strong>${v.length}</strong> · Potser: <strong>${p.length}</strong> · No vinc: <strong>${n.length}</strong></div>
 
