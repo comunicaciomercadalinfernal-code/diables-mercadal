@@ -88,8 +88,9 @@ a{color:var(--red)}
       <h3>Afegir una persona menor de 16 anys</h3>
       <form id="menor-form" onsubmit="afegirMenor(event)">
         <div class="grid">
-          <div><label>Nom *</label><input type="text" name="nom" required></div>
-          <div><label>Cognoms *</label><input type="text" name="cognoms" required></div>
+          <div><label>Nom *</label><input type="text" name="nom" required onchange="autoMalnom(this.form)"></div>
+          <div><label>Primer cognom *</label><input type="text" name="primer_cognom" required></div>
+          <div><label>Segon cognom</label><input type="text" name="segon_cognom"></div>
           <div><label>Malnom</label><input type="text" name="malnom"></div>
           <div><label>Data de naixement * (menor de 16 anys)</label><input type="date" name="data_naixement" required></div>
           <div><label>Telèfon de contacte</label><input type="tel" name="telefon" inputmode="tel"></div>
@@ -313,14 +314,15 @@ function memberFields(opt = {}){
   const inscripcio = opt.inscripcio !== false, carrecs = opt.carrecs !== false;
   return `
   <div class="grid">
-    <div><label>Nom *</label><input type="text" name="nom" required></div>
-    <div><label>Cognoms *</label><input type="text" name="cognoms" required></div>
+    <div><label>Nom *</label><input type="text" name="nom" required onchange="autoMalnom(this.form)"></div>
+    <div><label>Primer cognom *</label><input type="text" name="primer_cognom" required></div>
+    <div><label>Segon cognom</label><input type="text" name="segon_cognom"></div>
     <div><label>Malnom</label><input type="text" name="malnom"></div>
-    <div><label>Data de naixement</label><input type="date" name="data_naixement"></div>
+    <div><label>Data de naixement${opt.reg ? " *" : ""}</label><input type="date" name="data_naixement" ${opt.reg ? "required" : ""}></div>
     <div style="grid-column:1/-1"><label>Adreça</label><input type="text" name="adreca"></div>
     <div><label>Codi postal</label><input type="text" name="cp" inputmode="numeric"></div>
     <div><label>Ciutat</label><input type="text" name="ciutat"></div>
-    <div><label>Telèfon</label><input type="tel" name="telefon" inputmode="tel" autocomplete="tel"></div>
+    <div><label>Telèfon${opt.reg ? " *" : ""}</label><input type="tel" name="telefon" inputmode="tel" autocomplete="tel" ${opt.reg ? "required" : ""}></div>
     ${inscripcio ? `<div><label>Data d'inscripció</label><input type="date" name="inscripcio"></div>` : ""}
   </div>
   <h3>Autoritzacions</h3>
@@ -346,11 +348,18 @@ function syncTodas(f){
   if (t) t.checked = ["diable","tabaler","griu"].every(n => f.elements[n].checked);
 }
 
+function autoMalnom(f){ if (!f.malnom.value.trim()) f.malnom.value = f.nom.value.trim(); }
+// Nom que es veu a la participació: malnom (o nom) + primer cognom
+function nomVisible(p){ return `${p.malnom || p.nom} ${p.primer_cognom || (p.cognoms || "").split(" ")[0] || ""}`.trim(); }
+
 function readForm(f){
   const g = n => (f.elements[n]?.value || "").trim();
+  const primer = g("primer_cognom"), segon = g("segon_cognom");
   const ck = n => !!f.elements[n]?.checked;
   const many = n => [...f.querySelectorAll(`[name="${n}"]:checked`)].map(x => x.value);
-  return clean({ nom:g("nom"), cognoms:g("cognoms"), malnom:g("malnom"), data_naixement:g("data_naixement"),
+  return clean({ nom:g("nom"), primer_cognom:primer, segon_cognom:segon || null,
+    cognoms:[primer, segon].filter(Boolean).join(" ") || null,
+    malnom:g("malnom") || g("nom") || null, data_naixement:g("data_naixement"),
     adreca:g("adreca"), cp:g("cp"), ciutat:g("ciutat"), telefon:g("telefon"), inscripcio:g("inscripcio"),
     aut_menor:ck("aut_menor"), aut_imatge:ck("aut_imatge"), cre:ck("cre"), rgcre:ck("rgcre"),
     diable:ck("diable"), tabaler:ck("tabaler"), griu:ck("griu"),
@@ -535,7 +544,7 @@ async function confirmRsvp(eid){
   if (estat !== "no" && rol && !rolsPer(p.id).includes(rol))
     return alert("Un menor de 16 anys només pot anar com a Grifó diable, Grifó tabaler/a o Grifó staff.");
   const { error } = await sb.from("colla_rsvp").upsert({ event_id:eid, member_id:p.id,
-    nom:(p.nom + " " + p.cognoms), estat, rol: estat === "no" ? null : rol },
+    nom:nomVisible(p), estat, rol: estat === "no" ? null : rol },
     { onConflict:"event_id,member_id" });
   if (error) return alert("No s'ha pogut desar la resposta: " + error.message);
   delete S.sel[sk(eid)];
@@ -676,8 +685,10 @@ async function afegirMenor(e){
   if (!data) return msg.textContent = "Cal la data de naixement.";
   if (!esMenor(data)) return msg.textContent = "Només es poden afegir persones menors de 16 anys. Les persones de 16 anys o més s'han d'inscriure amb el seu propi compte.";
   const id = crypto.randomUUID();
+  const primer = f.primer_cognom.value.trim(), segon = f.segon_cognom.value.trim();
   const row = clean({ id, username:"menor-" + id.slice(0,8), tutor_id:S.me.id,
-    nom:f.nom.value.trim(), cognoms:f.cognoms.value.trim(), malnom:f.malnom.value.trim(),
+    nom:f.nom.value.trim(), primer_cognom:primer, segon_cognom:segon || null,
+    cognoms:[primer, segon].filter(Boolean).join(" "), malnom:f.malnom.value.trim() || f.nom.value.trim(),
     data_naixement:data, telefon:f.telefon.value.trim(),
     aut_menor:f.aut_menor.checked, aut_imatge:f.aut_imatge.checked, aprovat:false, is_admin:false });
   const { error } = await sb.from("colla_members").insert(row);
@@ -816,7 +827,7 @@ function renderAll(){
 
 // ---------- inici ----------
 (async () => {
-  $("reg-fields").innerHTML = memberFields({ inscripcio:true, carrecs:false });
+  $("reg-fields").innerHTML = memberFields({ inscripcio:true, carrecs:false, reg:true });
   $("my-fields").innerHTML = memberFields({ inscripcio:false, carrecs:false });
   $("mem-fields").innerHTML = memberFields({ inscripcio:true, carrecs:true });
   $("menor-form").data_naixement.min = limitDate();
